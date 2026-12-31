@@ -106,11 +106,8 @@ export class FlClashVpnService extends CommonVpnService {
   ParseConfig(): VpnConfig {
     let vpnConfig = new VpnConfig();
     let option = JSON.parse(getVpnOptions()) as VpnOptions
-    // 根据 ipv6 开关决定是否启用 IPv6 地址和路由
-    const vpnIpv6Enabled = option.ipv6 !== false
-    if (option.ipv6Address == undefined || option.ipv6Address == "") {
-      option.ipv6Address = "fdfe:dcba:9876::1/126"
-    }
+    // IPv6 是否可用以 Go 下发的地址为准，避免 VPN 与 TUN 不一致
+    const vpnIpv6Enabled = option.ipv6Address != undefined && option.ipv6Address != ""
     if (option.routeAddress == undefined) {
       option.routeAddress = []
     }
