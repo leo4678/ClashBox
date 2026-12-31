@@ -45,6 +45,12 @@ export class ClashViewModel {
     ClashViewModel.promptAction = promptAction
     await this.profileRepo.init(context)
     this.socketProxy.init(context)
+    this.socketProxy.onConnectionRefused = () => {
+      if (this.vpnReady) {
+        console.error("核心连接被拒，断开 VPN 恢复网络")
+        this.StopVpn()
+      }
+    }
     await this.initGeoIp()
   }
   // 添加配置 url
@@ -413,10 +419,14 @@ export class ClashViewModel {
       await this.loadConfig(false, 'ReStartVpn')
       await this.loadVpnOptions()
       await this.socketProxy.stopClash()
-      await this.socketProxy.startClash()
+      const restarted = await this.socketProxy.startClash()
+      if (!restarted) {
+        await this.StopVpn()
+      }
     }
   }
   vpnStarted = false
+  vpnReady = false
 
   // 启动前要加载配置
   // loadConfig
@@ -428,12 +438,27 @@ export class ClashViewModel {
     if (!result){
       result = await this.socketProxy.startClash()
     }
-    if (result){
-      EventHub.sendEvent(EventKey.StartedClash)
-      EventHub.sendEvent(EventKey.checkIpInfo)
+    if (!result) {
+      hilog.error(0x001, "EntryAbility", "StartVpn失败：核心未接受启动请求，断开 VPN")
+      await this.StopVpn()
+      return
     }
-    const runTime = await this.getRuntime()
+    let runTime = `${await this.getRuntime()}`
+    let attempts = 0
+    while (!Number(runTime) && attempts < 6) {
+      await sleep(500)
+      runTime = `${await this.getRuntime()}`
+      attempts++
+    }
     hilog.info(0x001, "EntryAbility", "StartVpn时间戳: " + runTime)
+    if (!Number(runTime)) {
+      hilog.error(0x001, "EntryAbility", "StartVpn失败：TUN 未启动，断开 VPN 恢复网络")
+      await this.StopVpn()
+      return
+    }
+    this.vpnReady = true
+    EventHub.sendEvent(EventKey.StartedClash)
+    EventHub.sendEvent(EventKey.checkIpInfo)
     // 启动前先初始化卡片显示文本
     cardManager.pushCartVpnServiceTime(PROXY_STARTED_DURATION_INIT_VALUE)
     // 计算时间
@@ -456,11 +481,13 @@ export class ClashViewModel {
     let clashConfig = AppStorage.get<ClashConfig>("clashConfig") || cardManager.getClashConfig()
     if (appConfig == null)
       return
+    let acceptList: string[] = []
+    let rejectList: string[] = []
     if (appConfig!.accessControl) {
       // 从数据库加载白名单
       const whiteApps = await accessControlRdb.getAppsByDomain('WHITE', 'name');
       // 提取出处于“选中”状态的包名
-      let acceptList = whiteApps.filter(a => a.isSelected).map(a => a.package_name);
+      acceptList = whiteApps.filter(a => a.isSelected).map(a => a.package_name);
       // 补充强制放行的包名
       const protectedPackages = [
         this.context?.applicationInfo.name as string,
@@ -475,31 +502,27 @@ export class ClashViewModel {
       // 从数据库加载黑名单
       const blackApps = await accessControlRdb.getAppsByDomain('BLACK', 'name');
       // 提取出处于“选中”状态的包名
-      const rejectList = blackApps.filter(a => a.isSelected).map(a => a.package_name);
+      rejectList = blackApps.filter(a => a.isSelected).map(a => a.package_name);
       console.log(`AccessControl 将加载 acceptList ${acceptList.length} 个，rejectList ${rejectList.length} 个`)
-      const accessControl = {
-        tunIp : clashConfig?.tun?.["tun-ip"],
-        // Capture IPv6 at the VPN layer even when Mihomo DNS/outbound IPv6 remains disabled.
-        ipv6: true,
-        routeAddress: clashConfig?.["route-address"] ?? [],
-        accessControl: { mode:appConfig?.accessControlMode ?? "", acceptList: acceptList, rejectList: rejectList } as AccessControl
-      } as VpnRawOptions
-      this.socketProxy.setOptionStates(accessControl)
-    } else {
-      const accessControl = {
-        tunIp : clashConfig?.tun?.["tun-ip"],
-        // Capture IPv6 at the VPN layer even when Mihomo DNS/outbound IPv6 remains disabled.
-        ipv6: true,
-        routeAddress: clashConfig?.["route-address"] ?? [],
-        accessControl: { mode:appConfig?.accessControlMode ?? "", acceptList: [], rejectList: [] } as AccessControl } as VpnRawOptions
-      this.socketProxy.setOptionStates(accessControl)
     }
-    // 在日志控制台 过滤关键字 vpnConfig, 验证是否配置成功
-
+    const accessControl = {
+      tunIp : clashConfig?.tun?.["tun-ip"],
+      // 即使内核禁用 IPv6 也在 VPN 层抓取
+      ipv6: true,
+      routeAddress: clashConfig?.["route-address"] ?? [],
+      accessControl: { mode: appConfig?.accessControlMode ?? "", acceptList: acceptList, rejectList: rejectList } as AccessControl
+    } as VpnRawOptions
+    // 写入状态后再启动，否则路由按空状态生成
+    try {
+      await this.socketProxy.setOptionStates(accessControl)
+    } catch (e) {
+      console.error(`loadVpnOptions 写入状态失败: ${e.message ?? e}`)
+    }
   }
 
   async StopVpn(){
     this.vpnStarted = false
+    this.vpnReady = false
     this.socketProxy.stopClash()
     // Index里的停止后操作
     EventHub.sendEvent(EventKey.StopedClash)

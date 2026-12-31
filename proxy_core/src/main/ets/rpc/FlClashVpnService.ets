@@ -133,12 +133,10 @@ export class FlClashVpnService extends CommonVpnService {
         routeAddresses.push(cidr)
       }
     }
-    // Explicit defaults avoid OHOS auto-generating only fe80::/derived IPv6 coverage.
+    // 默认路由按地址族补齐，避免状态缺失时只剩单栈路由
     option.routeAddress?.forEach(addRouteAddress)
-    if (option.ipv4Address != "") {
-      addRouteAddress("0.0.0.0/0")
-    }
-    if (vpnIpv6Enabled && option.ipv6Address != "") {
+    addRouteAddress("0.0.0.0/0")
+    if (vpnIpv6Enabled) {
       addRouteAddress("::/0")
     }
     routeAddresses.forEach((cidr) => {
@@ -158,6 +156,10 @@ export class FlClashVpnService extends CommonVpnService {
       vpnConfig.dnsAddresses = [option.dnsServerAddress]
     } else {
       vpnConfig.dnsAddresses = ["172.19.0.2"]
+    }
+    // 与 IPv6 地址同网段的 DNS，避免系统回落到运营商 DNS
+    if (vpnIpv6Enabled) {
+      vpnConfig.dnsAddresses.push("fdfe:dcba:9876::2")
     }
     // 与 TUN 启动参数 MTU 一致，缺省 9000
     vpnConfig.mtu = (option.mtu && option.mtu >= 1280 && option.mtu <= 65535) ? option.mtu : 9000
@@ -186,16 +188,21 @@ export class FlClashVpnService extends CommonVpnService {
     try {
       tunFd = await super.getTunFd(config)
       if (tunFd > -1) {
-        this.startClash(tunFd)
+        const started = await this.startClash(tunFd)
+        if (!started) {
+          this.stopVpn()
+          return false
+        }
       }
       return tunFd > -1;
     } catch (error) {
       console.error("ClashVPN  error ", error)
+      this.stopVpn()
       return false
     }
   }
 
-  startClash(tunFd: number) {
+  async startClash(tunFd: number): Promise<boolean> {
     this.clashSocket?.off('message')
     this.clashSocket?.close()
     let tcp: socket.LocalSocket = socket.constructLocalSocketInstance();
@@ -213,12 +220,14 @@ export class FlClashVpnService extends CommonVpnService {
     })
     const socketPath = this.context?.filesDir + '/clash_go.sock'
     console.error("ClashVPN connect", tunFd)
-    tcp.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
-      console.error("ClashVPN connect", tunFd)
-      tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) });
-    }).catch((e: Error) => {
+    try {
+      await tcp.connect({ address: { address: socketPath }, timeout: 1000 })
+      await tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) })
+      return true
+    } catch (e) {
       console.error("ClashVPN  error ", e.message, e)
-    })
+      return false
+    }
   }
 
   /**

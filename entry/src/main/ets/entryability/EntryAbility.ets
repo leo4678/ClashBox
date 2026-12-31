@@ -3,7 +3,7 @@ import { hiAppEvent, hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import ClashViewModel from './ClashViewModel';
-import { AppConfig, AppState, ClashCore } from './AppState';
+import { AppConfig, AppState, ClashCore, UIConfig } from './AppState';
 import { EventHub, EventKey } from '../common/EventHub';
 import { PipManager } from '../common/utils/PipManager';
 import { ClashConfig, SocketStubService } from 'proxy_core';
@@ -462,7 +462,16 @@ export default class EntryAbility extends UIAbility {
 
   /** @description 初始化Clash核心 */
   private async ClashCoreInit() {
-    const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
+    const appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
+    const uiConfig = AppStorage.get<UIConfig>("uiConfig")
+    let clashCore = appConfig?.clashCore
+    // 前台模式依赖后台长时任务，通知不可用时改用 VPN 扩展进程内核
+    if (clashCore !== ClashCore.mihomo && !uiConfig?.Enablednotice) {
+      clashCore = ClashCore.mihomo
+      if (appConfig) {
+        appConfig.clashCore = ClashCore.mihomo
+      }
+    }
     await ClashViewModel.ChangeCore(clashCore);
     this.isChangeCore = true
     if (clashCore != ClashCore.mihomo) {
