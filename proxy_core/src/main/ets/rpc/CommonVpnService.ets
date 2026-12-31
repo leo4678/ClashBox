@@ -44,7 +44,7 @@ export class VpnConfig {
       new AddressWithPrefix(tunIp, 30)
     ];
     this.routes = [];
-    this.mtu = 1400;
+    this.mtu = 9000;
     this.dnsAddresses = dnsAddresses;
   }
 }

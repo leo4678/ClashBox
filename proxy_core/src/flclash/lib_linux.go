@@ -215,12 +215,11 @@ func StopTun() {
 	}()
 }
 
-func SetFdMap(fd C.long) {
-	fdInt := int64(fd)
+func SetFdMap(fd int64) {
 	go func() {
-		fdMap.Store(fdInt)
+		fdMap.Store(fd)
 		// 通知等待的 initSocketHook 协程，避免忙等待轮询
-		if ch, ok := fdWaitMap.Load(fdInt); ok {
+		if ch, ok := fdWaitMap.Load(fd); ok {
 			select {
 			case ch <- struct{}{}:
 			default:

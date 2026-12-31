@@ -195,8 +195,8 @@ export class Tun {
   "strict-route": boolean = false
   "route-address"?: string[] = ["0.0.0.0/1","128.0.0.0/1","::/1","8000::/1"]
   "dns-hijack"?: string[] = ["any:53", "tcp://any:53"]
-  /** 最大传输单元: 默认 1400 与 VPN 层 VpnConfig.mtu 保持一致, 范围 1280-65535 */
-  mtu: number = 1400
+  /** 与 TUN 启动参数及 VPN 层一致，缺省 9000 */
+  mtu: number = 9000
   /** 禁用 ICMP 转发: false=启用转发(ping 经 TUN 代理), true=禁用(防止 ICMP 环回, ping 显示真实延迟) */
   "disable-icmp-forwarding": boolean = false
   /** NAT 增强(Endpoint Independent NAT): 独立映射/过滤, 提升 UDP 等场景的 NAT 兼容性 */

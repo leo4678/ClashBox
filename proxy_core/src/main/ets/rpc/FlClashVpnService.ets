@@ -49,7 +49,7 @@ export interface VpnOptions {
   routeAddress: string[],
   bypassDomain: string[],
   dnsServerAddress: string,
-  /** 最大传输单元: 缺省 1400 */
+  /** 最大传输单元: 缺省 9000 */
   mtu?: number,
 }
 
@@ -159,8 +159,8 @@ export class FlClashVpnService extends CommonVpnService {
     } else {
       vpnConfig.dnsAddresses = ["172.19.0.2"]
     }
-    // ★ MTU: 优先使用用户配置(1280-65535), 缺省 1400
-    vpnConfig.mtu = (option.mtu && option.mtu >= 1280 && option.mtu <= 65535) ? option.mtu : 1400
+    // 与 TUN 启动参数 MTU 一致，缺省 9000
+    vpnConfig.mtu = (option.mtu && option.mtu >= 1280 && option.mtu <= 65535) ? option.mtu : 9000
     if (option.systemProxy || option.allowBypass) {
       // TODO ohos 不支持
       // not use option.bypassDomain option.port
